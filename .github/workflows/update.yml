@@ -1,12 +1,16 @@
 name: update-state
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "2-59/5 * * * *"
   workflow_dispatch:
+concurrency:
+  group: display-state-publish
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
   update:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +37,13 @@ jobs:
           with open("state", "rb") as f:
               data = f.read()
           bucket.put_object("state", data, headers={"Content-Type": "application/json", "Cache-Control": "no-cache"})
-          print("uploaded state to OSS")
+          import hashlib, urllib.request
+          url = "https://leo-display-data.oss-cn-beijing.aliyuncs.com/state"
+          with urllib.request.urlopen(url, timeout=15) as response:
+              remote = response.read(65537)
+          if remote != data:
+              raise SystemExit("OSS readback mismatch")
+          print("OSS verified", len(data), hashlib.sha256(data).hexdigest()[:16])
           PYEOF
       - run: |
           git config user.name "leo-display-bot"
