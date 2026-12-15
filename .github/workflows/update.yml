@@ -1,0 +1,43 @@
+name: update-state
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 generate_state.py
+      - name: Upload state to OSS
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+        run: |
+          pip install oss2
+          python3 - <<'PYEOF'
+          import os
+          import oss2
+          endpoint = os.environ["OSS_ENDPOINT"]
+          if not endpoint.startswith("http"):
+              endpoint = "https://" + endpoint
+          auth = oss2.Auth(os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"])
+          bucket = oss2.Bucket(auth, endpoint, os.environ["OSS_BUCKET"])
+          with open("state", "rb") as f:
+              data = f.read()
+          bucket.put_object("state", data, headers={"Content-Type": "application/json", "Cache-Control": "no-cache"})
+          print("uploaded state to OSS")
+          PYEOF
+      - run: |
+          git config user.name "leo-display-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state
+          git diff --cached --quiet || git commit -m "update state"
+          git push
